@@ -27,7 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # Unit tests MUST pass before any benchmark is trusted.
-      - name: Unit tests (single-threaded: global mapping counter)
+      - name: "Unit tests (single-threaded: global mapping counter)"
         run: cargo test --release -- --test-threads=1
 
       - name: Build (release)
