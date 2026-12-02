@@ -158,6 +158,9 @@ fn sender_loop(s: &mut dyn SenderSide, sc: &Scenario, pattern: &[u8], window: us
         slot: (seq % window as u64) as u32, len: win::STOP_LEN,
     };
     s.stop(&stop);
+    // Handshake: wait for the receiver to acknowledge STOP before we return and
+    // drop the pipe. Otherwise the receiver can hit ERROR_PIPE_NOT_CONNECTED (233).
+    s.wait_ack(stop.seq);
     (ops, bytes)
 }
 
@@ -167,7 +170,11 @@ fn receiver_loop(r: &mut dyn ReceiverSide, pattern: &[u8]) -> PairStats {
     let mut lats: Vec<u64> = Vec::new();
     loop {
         let d = r.recv();
-        if d.is_stop() { break; }
+        if d.is_stop() {
+            // Acknowledge STOP so the sender knows we're done before it closes.
+            r.ack(d.seq);
+            break;
+        }
         let len = d.len as usize;
         let sum = {
             let b = r.bytes();

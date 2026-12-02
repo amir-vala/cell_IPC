@@ -16,7 +16,7 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
@@ -149,10 +149,11 @@ impl Pipe {
 }
 impl Drop for Pipe {
     fn drop(&mut self) {
-        unsafe {
-            DisconnectNamedPipe(self.0);
-            CloseHandle(self.0);
-        }
+        // Do NOT call DisconnectNamedPipe here: it discards buffered data and can
+        // race the receiver's STOP read (win32 error 233). Closing the handle lets
+        // the client drain any buffered bytes; the STOP handshake guarantees the
+        // receiver is already done before we get here.
+        unsafe { CloseHandle(self.0) };
     }
 }
 
