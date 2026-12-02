@@ -306,7 +306,7 @@ pub fn run_scenario(mech: Mech, sc: &Scenario, out_dir: &str, pin: bool, idx: us
         let args = vec![
             "--child".to_string(), token.clone(), mech.name().to_string(),
             sc.size.to_string(), window.to_string(), sc.pairs.to_string(),
-            json_path.clone(), if pin { "1" } else { "0" },
+            json_path.clone(), if pin { "1".to_string() } else { "0".to_string() },
         ];
         let child = win::spawn_child(&args).expect("spawn receiver process");
         let barrier = Arc::new(Barrier::new(sc.pairs + 1));

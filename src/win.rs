@@ -8,15 +8,15 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, FILETIME, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, ReadFile, WriteFile, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING,
+    CreateFileW, ReadFile, WriteFile, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_ALL_ACCESS,
-    FILE_MAP_READ, PAGE_READWRITE,
+    FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_ACCESS_DUPLEX, PIPE_READMODE_BYTE,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
@@ -24,6 +24,12 @@ use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetCurrentProcess, GetCurrentThread, GetExitCodeProcess, GetProcessTimes,
     SetThreadAffinityMask, WaitForSingleObject, PROCESS_INFORMATION, STARTUPINFOW,
 };
+
+// Stable Win32 ABI values, defined locally to avoid module-placement drift
+// between windows-sys versions.
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const PIPE_ACCESS_DUPLEX: u32 = 0x0000_0003;
 
 pub const ERROR_FILE_NOT_FOUND: u32 = 2;
 pub const ERROR_PIPE_BUSY: u32 = 231;
@@ -184,6 +190,7 @@ impl Section {
         Err(io::Error::new(io::ErrorKind::TimedOut, "section open timeout"))
     }
     /// `offset` MUST be a multiple of ALLOC_GRAN.
+    /// `offset` MUST be a multiple of ALLOC_GRAN.
     pub fn map(&self, offset: u64, len: usize, write: bool) -> io::Result<View> {
         let access = if write { FILE_MAP_ALL_ACCESS } else { FILE_MAP_READ };
         let p = unsafe {
@@ -195,11 +202,11 @@ impl Section {
                 len,
             )
         };
-        if p.is_null() {
+        if p.Value.is_null() {
             return Err(last_err("MapViewOfFile"));
         }
         LIVE_VIEWS.fetch_add(1, Ordering::Relaxed);
-        Ok(View { ptr: p as *mut u8, len })
+        Ok(View { ptr: p.Value as *mut u8, len })
     }
 }
 impl Drop for Section {
@@ -219,7 +226,7 @@ impl View {
 }
 impl Drop for View {
     fn drop(&mut self) {
-        unsafe { UnmapViewOfFile(self.ptr as *const _) };
+        unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.ptr as *mut _ }) };
         LIVE_VIEWS.fetch_sub(1, Ordering::Relaxed);
     }
 }

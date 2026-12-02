@@ -160,7 +160,7 @@ impl ShmSender {
 impl SenderSide for ShmSender {
     fn send(&mut self, d: &Descriptor, payload: &[u8]) {
         let h = self.hdr(d.slot);
-        while h.ack().load(Ordering::Acquire) + self.window as u64 < d.seq {
+        while h.ack().load(Ordering::Acquire) + (self.window as u64) < d.seq {
             std::hint::spin_loop();
         }
         h.len().store(d.len as u64, Ordering::Relaxed);
