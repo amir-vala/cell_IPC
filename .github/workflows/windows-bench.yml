@@ -1,0 +1,48 @@
+name: windows-bench
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Benchmark profile"
+        type: choice
+        default: quick
+        options: [ quick, full ]
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Unit tests MUST pass before any benchmark is trusted.
+      - name: Unit tests (single-threaded: global mapping counter)
+        run: cargo test --release -- --test-threads=1
+
+      - name: Build (release)
+        run: cargo build --release
+
+      - name: Run benchmark
+        shell: pwsh
+        run: |
+          $p = "${{ github.event.inputs.profile }}"
+          if ([string]::IsNullOrEmpty($p)) { $p = "quick" }
+          .\target\release\zero-copy-ipc-bench.exe --profile $p --out results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results-${{ github.run_number }}
+          path: results/
