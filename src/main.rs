@@ -21,6 +21,14 @@ fn main() {
         std::process::exit(runner::child_main(&args[1..]));
     }
 
+    // Circuit breaker: a spawned child must always carry --child. If this env
+    // marker is present but the flag is missing, the command line was malformed
+    // — abort instead of recursively spawning more processes.
+    if std::env::var_os("ZCIB_SPAWNED").is_some() {
+        eprintln!("spawned child missing --child flag (malformed command line) — aborting");
+        std::process::exit(4);
+    }
+
     let mut profile = "quick".to_string();
     let mut out = "results".to_string();
     let mut pin = true;

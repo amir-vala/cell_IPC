@@ -194,7 +194,9 @@ fn receiver_loop(r: &mut dyn ReceiverSide, pattern: &[u8]) -> PairStats {
     st
 }
 
-fn pipe_name(token: &str, pair: usize) -> String { format!("Local\\zcib-{token}-p{pair}-ctl") }
+// Named pipes live in their own namespace (\\.\pipe\), NOT the Local\ object
+// namespace used by sections/events/mutexes.
+fn pipe_name(token: &str, pair: usize) -> String { format!("\\\\.\\pipe\\zcib-{token}-p{pair}-ctl") }
 fn sec_name(token: &str, pair: usize) -> String { format!("Local\\zcib-{token}-p{pair}-sec") }
 
 fn build_receiver(m: Mech, token: &str, pair: usize, size: usize, window: usize) -> io::Result<Box<dyn ReceiverSide>> {
@@ -238,7 +240,10 @@ pub fn child_main(args: &[String]) -> i32 {
         let pat = pattern.clone();
         let tok = token.clone();
         handles.push(std::thread::spawn(move || {
-            let mut r = build_receiver(mech, &tok, pair, size, window).expect("receiver setup");
+            let mut r = match build_receiver(mech, &tok, pair, size, window) {
+                Ok(r) => r,
+                Err(e) => { eprintln!("receiver setup failed: {e}"); std::process::exit(5); }
+            };
             receiver_loop(r.as_mut(), &pat)
         }));
     }
@@ -308,6 +313,8 @@ pub fn run_scenario(mech: Mech, sc: &Scenario, out_dir: &str, pin: bool, idx: us
             sc.size.to_string(), window.to_string(), sc.pairs.to_string(),
             json_path.clone(), if pin { "1".to_string() } else { "0".to_string() },
         ];
+        // Mark children so a malformed command line can never fork-bomb.
+        std::env::set_var("ZCIB_SPAWNED", "1");
         let child = win::spawn_child(&args).expect("spawn receiver process");
         let barrier = Arc::new(Barrier::new(sc.pairs + 1));
         let mut send_hs = Vec::new();
@@ -318,7 +325,10 @@ pub fn run_scenario(mech: Mech, sc: &Scenario, out_dir: &str, pin: bool, idx: us
             let b = barrier.clone();
             send_hs.push(std::thread::spawn(move || {
                 if pin && sc2.pairs == 1 && win::cpu_count() >= 2 { win::pin_core(0); }
-                let mut s = build_sender(mech, &tok, pair, sc2.size, window, &pat).expect("sender setup");
+                let mut s = match build_sender(mech, &tok, pair, sc2.size, window, &pat) {
+                    Ok(s) => s,
+                    Err(e) => { eprintln!("sender setup failed: {e}"); std::process::exit(5); }
+                };
                 b.wait();
                 sender_loop(s.as_mut(), &sc2, &pat, window)
             }));

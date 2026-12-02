@@ -190,7 +190,6 @@ impl Section {
         Err(io::Error::new(io::ErrorKind::TimedOut, "section open timeout"))
     }
     /// `offset` MUST be a multiple of ALLOC_GRAN.
-    /// `offset` MUST be a multiple of ALLOC_GRAN.
     pub fn map(&self, offset: u64, len: usize, write: bool) -> io::Result<View> {
         let access = if write { FILE_MAP_ALL_ACCESS } else { FILE_MAP_READ };
         let p = unsafe {
@@ -241,17 +240,20 @@ pub struct Child {
 }
 pub fn spawn_child(args: &[String]) -> io::Result<Child> {
     let exe = std::env::current_exe()?;
-    let mut cmd: Vec<u16> = w(&format!("\"{}\"", exe.display()));
+    // Build the FULL command line first, then encode once. Never concatenate
+    // after w(): its trailing NUL would truncate the command line.
+    let mut line = format!("\"{}\"", exe.display());
     for a in args {
-        cmd.push(b' ' as u16);
+        line.push(' ');
         if a.contains(' ') {
-            let q = w(&format!("\"{a}\""));
-            cmd.extend_from_slice(&q[..q.len() - 1]);
+            line.push('"');
+            line.push_str(a);
+            line.push('"');
         } else {
-            cmd.extend(a.encode_utf16());
+            line.push_str(a);
         }
     }
-    cmd.push(0);
+    let mut cmd: Vec<u16> = line.encode_utf16().chain(std::iter::once(0)).collect();
     let mut si: STARTUPINFOW = unsafe { std::mem::zeroed() };
     si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
